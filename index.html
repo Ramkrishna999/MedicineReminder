@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Medicine Reminder App</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f7f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      transition: background 0.3s, color 0.3s;
+    }
+    body.dark {
+      background: #121212;
+      color: #f4f7f9;
+    }
+    .container {
+      background: #fff;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+      width: 420px;
+      max-height: 90vh;
+      overflow-y: auto;
+      transition: background 0.3s, color 0.3s;
+    }
+    body.dark .container {
+      background: #1e1e1e;
+      color: #f4f7f9;
+    }
+    h2, h3 {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    input, button, select {
+      width: 100%;
+      padding: 10px;
+      margin: 8px 0;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 16px;
+      transition: background 0.3s, color 0.3s, border 0.3s;
+    }
+    body.dark input, body.dark select {
+      background: #2a2a2a;
+      color: #f4f7f9;
+      border: 1px solid #555;
+    }
+    button {
+      background: #007bff;
+      color: white;
+      border: none;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    button:hover {
+      background: #0056b3;
+    }
+    .reminder-list, .calendar-view {
+      margin-top: 20px;
+    }
+    .reminder-item {
+      padding: 10px;
+      border-bottom: 1px solid #eee;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    body.dark .reminder-item {
+      border-bottom: 1px solid #444;
+    }
+    .alert-box {
+      background: #ffdddd;
+      color: #d8000c;
+      padding: 12px;
+      border-radius: 8px;
+      margin-top: 15px;
+      text-align: center;
+      display: none;
+      position: relative;
+    }
+    .alert-box button {
+      background: #d8000c;
+      margin-top: 10px;
+    }
+    .calendar-day {
+      background: #eef;
+      padding: 10px;
+      margin: 5px 0;
+      border-radius: 8px;
+    }
+    body.dark .calendar-day {
+      background: #2a2a2a;
+    }
+    .search-container {
+      display: flex;
+      gap: 10px;
+      margin-top: 15px;
+    }
+    .search-container input {
+      flex: 1;
+    }
+    .toggle-mode {
+      margin-top: 15px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>💊 Medicine Reminder</h2>
+    <input type="text" id="medicineName" placeholder="Enter medicine name" required>
+    <input type="time" id="medicineTime" required>
+    <select id="repeatOption">
+      <option value="once">One Time</option>
+      <option value="daily">Daily</option>
+      <option value="weekly">Weekly</option>
+    </select>
+    <input type="text" id="notes" placeholder="Add notes (e.g. before food)">
+    <button onclick="addReminder()">Add Reminder</button>
+
+    <div class="search-container">
+      <input type="text" id="searchBox" placeholder="Search by medicine or date (YYYY-MM-DD)">
+      <button onclick="clearSearch()">Clear</button>
+    </div>
+
+    <button onclick="exportReminders()">Export Reminders</button>
+    <input type="file" id="importFile" accept=".json" onchange="importReminders(event)">
+
+    <div class="alert-box" id="alertBox">
+      <div id="alertMessage"></div>
+      <button onclick="dismissAlert()">Dismiss</button>
+      <button onclick="snoozeAlert()">Snooze 5 min</button>
+    </div>
+
+    <div class="reminder-list" id="reminderList"></div>
+    <h3>📅 Calendar View</h3>
+    <div class="calendar-view" id="calendarView"></div>
+
+    <div class="toggle-mode">
+      <button onclick="toggleDarkMode()">🌙 Toggle Dark Mode</button>
+    </div>
+  </div>
+
+  <audio id="beepSound" loop>
+    <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" type="audio/ogg">
+    <source src="https://actions.google.com/sounds/v1/alarms/beep_short.mp3" type="audio/mpeg">
+  </audio>
+
+  <script>
+    let reminders = JSON.parse(localStorage.getItem("reminders")) || [];
+    let activeReminder = null;
+
+    function saveReminders() {
+      localStorage.setItem("reminders", JSON.stringify(reminders));
+    }
+
+    function addReminder() {
+      const name = document.getElementById("medicineName").value;
+      const time = document.getElementById("medicineTime").value;
+      const repeat = document.getElementById("repeatOption").value;
+      const notes = document.getElementById("notes").value;
+      const date = new Date().toISOString().slice(0,10);
+
+      if (name && time) {
+        reminders.push({ name, time, repeat, notes, date });
+        saveReminders();
+        displayReminders();
+        displayCalendar();
+        document.getElementById("medicineName").value = "";
+        document.getElementById("medicineTime").value = "";
+        document.getElementById("notes").value = "";
+      } else {
+        alert("Please enter both medicine name and time");
+      }
+    }
+
+    function displayReminders(filter="") {
+      const list = document.getElementById("reminderList");
+      list.innerHTML = "";
+      reminders
+        .filter(rem => rem.name.toLowerCase().includes(filter.toLowerCase()) || rem.date.includes(filter))
+        .forEach((rem, index) => {
+          list.innerHTML += `
+            <div class="reminder-item">
+              <span><strong>${rem.name}</strong> at ${rem.time} (${rem.repeat})<br><small>${rem.notes || ''}</small></span>
+              <button onclick="deleteReminder(${index})">❌</button>
+            </div>`;
+        });
+    }
+
+    function deleteReminder(index) {
+      reminders.splice(index, 1);
+      saveReminders();
+      displayReminders();
+      displayCalendar();
+    }
+
+    function checkReminders() {
+      const now = new Date();
+      const currentTime = now.toTimeString().slice(0,5);
+
+      reminders.forEach((rem, index) => {
+        if (rem.time === currentTime) {
+          activeReminder = { ...rem, index };
+          showAlert(`⏰ Time to take your medicine: ${rem.name}\n${rem.notes || ''}`);
+
+          if (Notification.permission === "granted") {
+            new Notification("Medicine Reminder", { body: `${rem.name} - ${rem.notes || ''}` });
+          }
+
+          if (rem.repeat === "once") {
+            reminders.splice(index, 1);
+            saveReminders();
+            displayReminders();
+            displayCalendar();
+          }
+        }
+      });
+    }
+
+    function showAlert(message) {
+      const alertBox = document.getElementById("alertBox");
+      const alertMessage = document.getElementById("alertMessage");
+      const beep = document.getElementById("beepSound");
+
+      alertMessage.innerText = message;
+      alertBox.style.display = "block";
+      beep.play();
+    }
+
+    function dismissAlert() {
+      const alertBox = document.getElementById("alertBox");
+      const beep = document.getElementById("beepSound");
+
+      alertBox.style.display = "none";
+      beep.pause();
+      beep.currentTime = 0;
+      activeReminder = null;
+    }
+
+    function snoozeAlert() {
+      if (activeReminder) {
+        const snoozeTime = new Date();
+        snoozeTime.setMinutes(snoozeTime.getMinutes() + 5);
+        activeReminder.time = snoozeTime.toTimeString().slice(0,5);
+        reminders.push(activeReminder);
+        saveReminders();
+        dismissAlert();
+        displayReminders();
+        displayCalendar();
+      }
+    }
+
+    function displayCalendar() {
+      const calendar = document.getElementById("calendarView");
+      calendar.innerHTML = "";
+      let grouped = {};
+      reminders.forEach(rem => {
+        if (!grouped[rem.date]) grouped[rem.date] = [];
+        grouped[rem.date].push(rem);
+      });
+
+      for (let date in grouped) {
+        calendar.innerHTML += `<div class='calendar-day'><strong>${date}</strong><br>${grouped[date].map(r => `${r.name} at ${r.time}`).join('<br>')}</div>`;
+      }
+    }
+
+    function clearSearch() {
+      document.getElementById("searchBox").value = "";
+      displayReminders();
+    }
+
+    document.getElementById("searchBox").addEventListener("input", (e) => {
+      displayReminders(e.target.value);
+    });
+
+    function exportReminders() {
+      const blob = new Blob([JSON.stringify(reminders, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "reminders.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importReminders(event) {
+      const file = event.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          try {
+            reminders = JSON.parse(e.target.result);
+            saveReminders();
+            displayReminders();
+            displayCalendar();
+          } catch {
+            alert("Invalid file format");
+          }
+        };
+        reader.readAsText(file);
+      }
+    }
+
+    function toggleDarkMode() {
+      document.body.classList.toggle("dark");
+    }
+
+    if (Notification.permission !== "granted") {
+      Notification.requestPermission();
+    }
+
+    setInterval(checkReminders, 30000);
+
+    window.onload = () => {
+      displayReminders();
+      displayCalendar();
+    };
+  </script>
+</body>
+</html>
